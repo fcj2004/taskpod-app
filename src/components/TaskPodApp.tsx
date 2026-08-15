@@ -6,6 +6,8 @@ import { signOut } from "next-auth/react";
 import {
   BarChart3,
   Bell,
+  Download,
+  History,
   LayoutDashboard,
   LogOut,
   Moon,
@@ -21,13 +23,14 @@ import { DashboardView } from "@/components/DashboardView";
 import { AnalyticsView } from "@/components/AnalyticsView";
 import { AiView } from "@/components/AiView";
 import { TeamView } from "@/components/TeamView";
+import { ActivityView } from "@/components/ActivityView";
 import { TaskDetailModal } from "@/components/TaskDetailModal";
 import { TaskFormModal } from "@/components/TaskFormModal";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { NotificationsPanel } from "@/components/NotificationsPanel";
-import { postJson } from "@/lib/client-utils";
+import { deleteJson, postJson } from "@/lib/client-utils";
 
-type View = "dashboard" | "analytics" | "ai" | "team";
+type View = "dashboard" | "analytics" | "ai" | "activity" | "team";
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json());
 
@@ -40,11 +43,13 @@ export function TaskPodApp() {
   const [projectModalOpen, setProjectModalOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [toast, setToast] = useState("");
   const [theme, setTheme] = useState<"light" | "dark">("light");
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
+    document.body.classList.toggle("dark", theme === "dark");
     localStorage.setItem("taskpod-theme", theme);
   }, [theme]);
 
@@ -59,6 +64,7 @@ export function TaskPodApp() {
       if (e.key === "Escape") {
         setSearchOpen(false);
         setNotifOpen(false);
+        setExportOpen(false);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -135,6 +141,18 @@ export function TaskPodApp() {
     }
   }
 
+  async function handleDeleteProject(pid: string) {
+    if (!window.confirm("确定删除该项目吗？项目内任务也会一并删除。")) return;
+    try {
+      await deleteJson(`/api/projects/${pid}`);
+      await refresh();
+      setProjectId(null);
+      showToast("项目已删除");
+    } catch (e) {
+      showToast(e instanceof Error ? e.message : "删除失败");
+    }
+  }
+
   if (isLoading) {
     return <div className="state"><h3>加载中…</h3></div>;
   }
@@ -165,12 +183,14 @@ export function TaskPodApp() {
     { key: "dashboard", label: "工作台", icon: <LayoutDashboard size={17} /> },
     { key: "analytics", label: "数据看板", icon: <BarChart3 size={17} /> },
     { key: "ai", label: "AI 助手", icon: <Sparkles size={17} /> },
+    { key: "activity", label: "动态", icon: <History size={17} /> },
   ];
 
   const titles: Record<View, { title: string; crumb: string }> = {
     dashboard: { title: "工作台", crumb: `/ ${activeProject.name}` },
     analytics: { title: "数据看板", crumb: `/ ${activeProject.name}` },
     ai: { title: "AI 助手", crumb: "/ 智能协作" },
+    activity: { title: "动态", crumb: "/ 协作记录" },
     team: { title: "团队与权限", crumb: "/ 设置" },
   };
 
@@ -199,21 +219,35 @@ export function TaskPodApp() {
 
           <div className="nav-group">
             <span>项目</span>
-            <button className="add-btn" title="新建项目" onClick={() => setProjectModalOpen(true)}>+</button>
           </div>
           {data.projects.map((p) => (
-            <button
+            <div
               key={p.id}
-              className={`nav-item ${activeProject.id === p.id ? "active" : ""}`}
+              className={`project-item ${activeProject.id === p.id ? "active" : ""}`}
               onClick={() => {
                 setProjectId(p.id);
                 setView("dashboard");
               }}
             >
-              <span className="proj-dot" style={{ background: p.color }} />
-              {p.name}
-            </button>
+              <span className="project-dot" style={{ background: p.color }} />
+              <span style={{ flex: 1 }}>{p.name}</span>
+              {activeProject.id === p.id && activeProject.role === "OWNER" && (
+                <button
+                  className="project-del"
+                  title="删除项目"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    handleDeleteProject(p.id);
+                  }}
+                >
+                  ×
+                </button>
+              )}
+            </div>
           ))}
+          <button className="nav-item add" onClick={() => setProjectModalOpen(true)}>
+            ＋ 新建项目
+          </button>
 
           <div className="nav-group">设置</div>
           <button
@@ -231,6 +265,7 @@ export function TaskPodApp() {
             <br />
             <small>{activeProject.role === "OWNER" ? "Owner" : "Member"}</small>
           </div>
+          <span className="identity">{activeProject.role === "OWNER" ? "Owner" : "Member"}</span>
           <button
             className="signout"
             title="重置演示数据"
@@ -263,32 +298,15 @@ export function TaskPodApp() {
                 {data.notifications.filter((n) => !n.read).length}
               </span>
             </button>
+            <button className="icon-btn" title="导出" onClick={() => setExportOpen(!exportOpen)}>
+              <Download size={16} />
+            </button>
             {view === "dashboard" && (
               <>
                 <button className="btn btn-primary btn-sm" onClick={() => setFormOpen({ mode: "create" })}>
                   <Plus size={15} /> 新建任务
                 </button>
-                <a
-                  className="btn btn-ghost btn-sm"
-                  href={`/api/export?projectId=${activeProject.id}&format=md`}
-                >
-                  导出周报
-                </a>
-                <a
-                  className="btn btn-ghost btn-sm"
-                  href={`/api/export?projectId=${activeProject.id}&format=json`}
-                >
-                  JSON
-                </a>
               </>
-            )}
-            {view === "analytics" && (
-              <a
-                className="btn btn-ghost btn-sm"
-                href={`/api/export?projectId=${activeProject.id}&format=md`}
-              >
-                导出周报
-              </a>
             )}
             {view === "ai" && (
               <button className="btn btn-soft btn-sm" onClick={() => showToast("AI 已接入（演示）")}>
@@ -296,6 +314,26 @@ export function TaskPodApp() {
               </button>
             )}
           </div>
+          {exportOpen && (
+            <div className="export-menu">
+              <button
+                onClick={() => {
+                  window.open(`/api/export?projectId=${activeProject.id}&format=md`);
+                  setExportOpen(false);
+                }}
+              >
+                导出 Markdown 周报
+              </button>
+              <button
+                onClick={() => {
+                  window.open(`/api/export?projectId=${activeProject.id}&format=json`);
+                  setExportOpen(false);
+                }}
+              >
+                导出 JSON
+              </button>
+            </div>
+          )}
         </header>
 
         <div className="screen-wrap">
@@ -313,6 +351,16 @@ export function TaskPodApp() {
           )}
           {view === "ai" && (
             <AiView project={activeProject} onChanged={refresh} onToast={showToast} />
+          )}
+          {view === "activity" && (
+            <ActivityView
+              activities={data.activities}
+              projects={data.projects}
+              onOpenTask={(taskId, pid) => {
+                setProjectId(pid);
+                setSelectedTaskId(taskId);
+              }}
+            />
           )}
           {view === "team" && (
             <TeamView
@@ -490,4 +538,3 @@ function ProjectModal({
     </div>
   );
 }
-

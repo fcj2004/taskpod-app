@@ -38,17 +38,22 @@ export async function GET() {
           },
         },
         notifications: { orderBy: { createdAt: "desc" } },
-        activities: {
-          orderBy: { createdAt: "desc" },
-          take: 60,
-          include: { actor: true },
-        },
       },
     });
 
     if (!user) {
       return ok({ error: "用户不存在" }, { status: 404 });
     }
+
+    const projectIds = user.memberships.map((m) => m.projectId);
+    const activities = projectIds.length
+      ? await prisma.activity.findMany({
+          where: { projectId: { in: projectIds } },
+          orderBy: { createdAt: "desc" },
+          take: 60,
+          include: { actor: true },
+        })
+      : [];
 
     const toUser = (u: { id: string; name: string; email: string; color: string }) => ({
       id: u.id,
@@ -121,7 +126,7 @@ export async function GET() {
         read: n.read,
         createdAt: n.createdAt.toISOString(),
       })),
-      activities: user.activities.map((a) => ({
+      activities: activities.map((a) => ({
         id: a.id,
         projectId: a.projectId,
         taskId: a.taskId,

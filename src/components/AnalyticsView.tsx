@@ -40,7 +40,7 @@ export function AnalyticsView({ project, onOpenTask }: Props) {
       label: STATUS_TEXT[status],
       count: counts[status],
       pct: Math.round((counts[status] / max) * 100),
-      color: status === "DONE" ? "var(--success)" : status === "DOING" ? "var(--primary)" : "var(--muted)",
+      cls: status === "DONE" ? "success" : status === "DOING" ? "" : "warning",
     }));
   }, [project.tasks]);
 
@@ -54,23 +54,39 @@ export function AnalyticsView({ project, onOpenTask }: Props) {
       priority,
       count: counts[priority],
       pct: Math.round((counts[priority] / max) * 100),
-      color: priority === "P0" ? "var(--danger)" : priority === "P1" ? "var(--warning)" : "var(--primary)",
+      cls: priority === "P0" ? "danger" : priority === "P1" ? "warning" : "",
     }));
   }, [project.tasks]);
 
   const memberLoad = useMemo(() => {
-    const map = new Map<string, { name: string; color: string; count: number; doing: number; overdue: number }>();
+    const map = new Map<string, { name: string; color: string; count: number; overdue: number }>();
     project.tasks.forEach((t) => {
       const key = t.owner?.id ?? "unassigned";
       const name = t.owner?.name ?? "未分配";
       const color = t.owner?.color ?? "#9CA3AF";
-      const row = map.get(key) ?? { name, color, count: 0, doing: 0, overdue: 0 };
+      const row = map.get(key) ?? { name, color, count: 0, overdue: 0 };
       row.count += 1;
-      if (t.status === "DOING") row.doing += 1;
       if (isOverdue(t)) row.overdue += 1;
       map.set(key, row);
     });
     return Array.from(map.values()).sort((a, b) => b.count - a.count);
+  }, [project.tasks]);
+
+  const trend = useMemo(() => {
+    const days: { label: string; count: number }[] = [];
+    for (let i = 6; i >= 0; i -= 1) {
+      const d = new Date();
+      d.setDate(d.getDate() - i);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const count = project.tasks.filter((t) => {
+        const created = new Date(t.createdAt);
+        const ck = `${created.getFullYear()}-${String(created.getMonth() + 1).padStart(2, "0")}-${String(created.getDate()).padStart(2, "0")}`;
+        return ck === key;
+      }).length;
+      days.push({ label: `${d.getMonth() + 1}/${d.getDate()}`, count });
+    }
+    const max = Math.max(1, ...days.map((d) => d.count));
+    return { days, max };
   }, [project.tasks]);
 
   const upcoming = useMemo(
@@ -84,72 +100,85 @@ export function AnalyticsView({ project, onOpenTask }: Props) {
 
   return (
     <div className="analytics">
-      <div className="stat-grid">
-        <StatCard label="总任务" value={stats.total} sub={`${project.tasks.filter((t) => t.subtasks.length).length} 个任务包含子任务`} />
-        <StatCard label="已完成" value={stats.done} sub={`完成率 ${stats.total ? Math.round((stats.done / stats.total) * 100) : 0}%`} accent="var(--success)" />
-        <StatCard label="进行中" value={stats.doing} sub={`${stats.nextWeek} 项将在 7 天内到期`} accent="var(--primary)" />
-        <StatCard label="已逾期" value={stats.overdue} sub={stats.overdue ? "需要尽快处理" : "团队节奏很好"} accent="var(--danger)" />
+      <div className="stats-grid">
+        <StatCard label="总任务" num={stats.total} sub={`${project.tasks.filter((t) => t.subtasks.length).length} 个任务包含子任务`} icon="📋" />
+        <StatCard label="已完成" num={stats.done} sub={`完成率 ${stats.total ? Math.round((stats.done / stats.total) * 100) : 0}%`} icon="✅" />
+        <StatCard label="进行中" num={stats.doing} sub={`${stats.nextWeek} 项将在 7 天内到期`} icon="⏳" />
+        <StatCard label="已逾期" num={stats.overdue} sub={stats.overdue ? "需要尽快处理" : "团队节奏很好"} icon="⚠️" />
       </div>
 
-      <div className="analytics-grid">
-        <div className="chart-card">
-          <h3>状态分布</h3>
+      <div className="dash-grid">
+        <div className="card dash-card">
+          <h3 className="section-h" style={{ marginTop: 0 }}>状态分布</h3>
           {statusRows.map((row) => (
             <div className="bar-row" key={row.status}>
               <div>{row.label}</div>
               <div className="bar-track">
-                <div className="bar-fill" style={{ width: `${row.pct}%`, background: row.color }} />
+                <div className={`bar-fill ${row.cls}`} style={{ width: `${row.pct}%` }} />
               </div>
               <div>{row.count}</div>
             </div>
           ))}
         </div>
-        <div className="chart-card">
-          <h3>优先级分布</h3>
+        <div className="card dash-card">
+          <h3 className="section-h" style={{ marginTop: 0 }}>优先级分布</h3>
           {priorityRows.map((row) => (
             <div className="bar-row" key={row.priority}>
               <div>{row.priority}</div>
               <div className="bar-track">
-                <div className="bar-fill" style={{ width: `${row.pct}%`, background: row.color }} />
+                <div className={`bar-fill ${row.cls}`} style={{ width: `${row.pct}%` }} />
               </div>
               <div>{row.count}</div>
+            </div>
+          ))}
+        </div>
+        <div className="card dash-card">
+          <h3 className="section-h" style={{ marginTop: 0 }}>最近 7 天新增</h3>
+          <div className="trend">
+            {trend.days.map((day) => (
+              <div className="trend-col" key={day.label}>
+                <div
+                  className="trend-bar"
+                  style={{ height: `${Math.max(6, (day.count / trend.max) * 100)}%` }}
+                >
+                  {day.count > 0 && <span className="cnt">{day.count}</span>}
+                </div>
+                <span>{day.label}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="card dash-card">
+          <h3 className="section-h" style={{ marginTop: 0 }}>成员负载</h3>
+          {memberLoad.map((m) => (
+            <div className="work-row" key={m.name}>
+              <span className="avatar" style={{ background: m.color, width: 28, height: 28, fontSize: 11 }}>
+                {m.name.charAt(0)}
+              </span>
+              <span>{m.name}</span>
+              <span className="work-load">
+                {m.count} 项{m.overdue ? ` · ${m.overdue} 逾期` : ""}
+              </span>
             </div>
           ))}
         </div>
       </div>
 
-      <div className="analytics-grid">
-        <div className="chart-card">
-          <h3>成员负载</h3>
-          {memberLoad.map((m) => (
-            <div className="member-load-row" key={m.name}>
-              <div className="load-avatar">
-                <span className="avatar" style={{ background: m.color, width: 26, height: 26, fontSize: 11 }}>{m.name.charAt(0)}</span>
-                {m.name}
-              </div>
-              <div className="bar-track">
-                <div className="bar-fill" style={{ width: `${Math.min(100, Math.max(8, (m.count / Math.max(1, memberLoad[0]?.count ?? 1)) * 100))}%`, background: m.color }} />
-              </div>
-              <div>{m.count} 项{m.overdue ? ` · ${m.overdue} 逾期` : ""}</div>
+      <div className="card dash-card">
+        <h3 className="section-h" style={{ marginTop: 0 }}>最近到期</h3>
+        {upcoming.length === 0 ? (
+          <div className="empty-note">暂无未完成任务</div>
+        ) : (
+          upcoming.map((t) => (
+            <div className="work-row" key={t.id} style={{ cursor: "pointer" }} onClick={() => onOpenTask(t.id)}>
+              <span className="avatar" style={{ background: t.owner?.color ?? "#9CA3AF", width: 28, height: 28, fontSize: 11 }}>
+                {t.owner ? t.owner.name.charAt(0) : "?"}
+              </span>
+              <span style={{ fontWeight: 600 }}>{t.title}</span>
+              <span className={`work-load ${isOverdue(t) ? "due overdue" : ""}`}>{fmtDate(t.dueDate)}</span>
             </div>
-          ))}
-        </div>
-        <div className="chart-card">
-          <h3>最近到期</h3>
-          {upcoming.length === 0 ? (
-            <div className="empty-note">暂无未完成任务</div>
-          ) : (
-            upcoming.map((t) => (
-              <div key={t.id} className="member-load-row" style={{ cursor: "pointer" }} onClick={() => onOpenTask(t.id)}>
-                <div className="lv-title">{t.title}</div>
-                <div className="bar-track">
-                  <div className="bar-fill" style={{ width: `${isOverdue(t) ? 100 : Math.max(10, 100 - Math.round((new Date(t.dueDate!).getTime() - Date.now()) / 86400000) * 12)}%`, background: isOverdue(t) ? "var(--danger)" : "var(--warning)" }} />
-                </div>
-                <div className={isOverdue(t) ? "due overdue" : ""}>{fmtDate(t.dueDate)}</div>
-              </div>
-            ))
-          )}
-        </div>
+          ))
+        )}
       </div>
     </div>
   );
@@ -157,20 +186,21 @@ export function AnalyticsView({ project, onOpenTask }: Props) {
 
 function StatCard({
   label,
-  value,
+  num,
   sub,
-  accent,
+  icon,
 }: {
   label: string;
-  value: number;
+  num: number;
   sub: string;
-  accent?: string;
+  icon: string;
 }) {
   return (
-    <div className="stat-card">
-      <div className="label">{label}</div>
-      <div className="value" style={{ color: accent }}>{value}</div>
-      <div className="sub">{sub}</div>
+    <div className="card stat-card">
+      <div className="stat-label">{label}</div>
+      <div className="stat-num">{num}</div>
+      <div className="stat-sub">{sub}</div>
+      <span className="stat-ico">{icon}</span>
     </div>
   );
 }

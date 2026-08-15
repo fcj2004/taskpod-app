@@ -38,7 +38,10 @@ export async function handleAiCommand({
   const project = await prisma.project.findUnique({
     where: { id: projectId },
     include: {
-      tasks: { include: { owner: true }, orderBy: { order: "asc" } },
+      tasks: {
+        include: { owner: true, dependencies: { include: { dependsOn: true } } },
+        orderBy: { order: "asc" },
+      },
       members: { include: { user: true } },
     },
   });
@@ -57,6 +60,9 @@ export async function handleAiCommand({
   }
   if (/优先级|排序|建议|先做/.test(m)) {
     return { text: prioritySuggestions(project.tasks) };
+  }
+  if (/风险|扫描/.test(m)) {
+    return { text: riskReport(project.tasks) };
   }
   return { text: helpText() };
 }
@@ -197,4 +203,30 @@ function prioritySuggestions(tasks: any[]) {
     "",
     "提示：逾期任务应优先处理，避免阻塞下游依赖。",
   ].join("\n");
+}
+
+function riskReport(tasks: any[]) {
+  const overdue = tasks.filter(
+    (t) => t.status !== "DONE" && t.dueDate && new Date(t.dueDate) < new Date(),
+  );
+  const withDeps = tasks.filter((t) => t.dependencies?.length);
+  const lines = [
+    "## 项目风险扫描",
+    "",
+    `- 逾期任务：${overdue.length} 项`,
+    `- 存在依赖的任务：${withDeps.length} 项`,
+    "",
+    "### 风险项",
+    "",
+  ];
+  if (overdue.length) {
+    lines.push(...overdue.map((t) => `- 🔴 「${t.title}」已逾期，需尽快确认进展。`));
+  } else {
+    lines.push("- 暂无逾期任务。");
+  }
+  if (withDeps.length) {
+    lines.push(...withDeps.map((t) => `- 🟡 「${t.title}」存在前置依赖，注意排期联动。`));
+  }
+  lines.push("", "建议优先处理逾期与 P0 任务，并锁定阻塞项资源。");
+  return lines.join("\n");
 }

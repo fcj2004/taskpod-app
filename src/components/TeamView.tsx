@@ -20,7 +20,7 @@ export function TeamView({ project, currentUserId, activities, onChanged, onToas
   const [role, setRole] = useState<Role>("MEMBER");
   const [loading, setLoading] = useState(false);
 
-  const projectActivities = activities.filter((a) => a.projectId === project.id).slice(0, 12);
+  const projectActivities = activities.filter((a) => a.projectId === project.id).slice(0, 10);
 
   async function changeRole(memberId: string, nextRole: Role) {
     try {
@@ -61,69 +61,90 @@ export function TeamView({ project, currentUserId, activities, onChanged, onToas
   }
 
   return (
-    <div className="team">
-      <div className="card" style={{ padding: 20 }}>
-        <div className="row-between" style={{ marginBottom: 14 }}>
-          <h3 style={{ fontSize: 17 }}>团队成员与权限</h3>
-          {isOwner && (
-            <button className="btn btn-primary btn-sm" onClick={() => setInviteOpen(true)}>
-              <UserPlus size={15} /> 邀请成员
-            </button>
+    <div className="team-layout">
+      <div>
+        <div className="card team-card">
+          <div className="row-between" style={{ marginBottom: 12 }}>
+            <h3 style={{ fontSize: 16 }}>团队成员</h3>
+            {isOwner && (
+              <button className="btn btn-primary btn-sm" onClick={() => setInviteOpen(true)}>
+                <UserPlus size={15} /> 邀请成员
+              </button>
+            )}
+          </div>
+          {project.members.map((member) => (
+            <div className="member" key={member.id}>
+              <span className="avatar" style={{ background: member.color, width: 34, height: 34, fontSize: 12 }}>
+                {member.name.charAt(0)}
+              </span>
+              <div>
+                <div className="m-name">
+                  {member.name}
+                  {member.userId === currentUserId && <span className="muted" style={{ marginLeft: 6 }}>（你）</span>}
+                </div>
+                <div className="m-email">{member.email}</div>
+              </div>
+              <div className="m-role">
+                <select
+                  value={member.role}
+                  disabled={!isOwner}
+                  onChange={(e) => changeRole(member.id, e.target.value as Role)}
+                >
+                  <option value="OWNER">Owner</option>
+                  <option value="MEMBER">Member</option>
+                </select>
+              </div>
+              <div className="remove-wrap">
+                <button
+                  className="btn btn-ghost btn-sm"
+                  disabled={!isOwner}
+                  onClick={() => removeMember(member.id)}
+                >
+                  移除
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card team-card" style={{ marginTop: 14 }}>
+          <h3 style={{ fontSize: 16, marginBottom: 10 }}>最近活动</h3>
+          {projectActivities.length === 0 ? (
+            <div className="empty-note">暂无活动记录</div>
+          ) : (
+            <div className="activity-list">
+              {projectActivities.map((activity) => (
+                <div className="act-item" key={activity.id}>
+                  <span
+                    className="avatar"
+                    style={{ background: activity.actor.color, width: 28, height: 28, fontSize: 11 }}
+                  >
+                    {activity.actor.name.charAt(0)}
+                  </span>
+                  <div className="act-body">
+                    <b>{activity.actor.name}</b> {activity.message}
+                    <div className="act-time">{timeAgo(activity.createdAt)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
           )}
         </div>
-        {project.members.map((member) => (
-          <div className="member" key={member.id}>
-            <span className="avatar" style={{ background: member.color }}>{member.name.charAt(0)}</span>
-            <div>
-              <div className="m-name">
-                {member.name}
-                {member.userId === currentUserId && <span className="muted" style={{ marginLeft: 6 }}>（你）</span>}
-              </div>
-              <div className="m-email">{member.email}</div>
-            </div>
-            <div className="m-role">
-              <select
-                value={member.role}
-                disabled={!isOwner}
-                onChange={(e) => changeRole(member.id, e.target.value as Role)}
-              >
-                <option value="OWNER">Owner</option>
-                <option value="MEMBER">Member</option>
-              </select>
-            </div>
-            <button
-              className="btn btn-ghost btn-sm"
-              disabled={!isOwner}
-              onClick={() => removeMember(member.id)}
-            >
-              移除
-            </button>
-          </div>
-        ))}
-        <p className="permission-note">
-          角色说明：Owner 可管理成员与项目，可删除任务；Member 可创建/编辑任务、拖拽状态、评论与勾选子任务，但不能删除任务或管理成员。
-        </p>
       </div>
 
-      <div className="card" style={{ padding: 20, marginTop: 18 }}>
-        <h3 style={{ fontSize: 17, marginBottom: 12 }}>最近活动</h3>
-        {projectActivities.length === 0 ? (
-          <div className="empty-note">暂无活动记录</div>
-        ) : (
-          <div className="activity-list">
-            {projectActivities.map((activity) => (
-              <div className="activity-item" key={activity.id}>
-                <span className="avatar" style={{ background: activity.actor.color, width: 26, height: 26, fontSize: 11 }}>
-                  {activity.actor.name.charAt(0)}
-                </span>
-                <div>
-                  <b>{activity.actor.name}</b> {activity.message}
-                </div>
-                <div className="time">{timeAgo(activity.createdAt)}</div>
-              </div>
-            ))}
-          </div>
-        )}
+      <div className="card team-card">
+        <h3 style={{ fontSize: 16, marginBottom: 10 }}>权限说明</h3>
+        <div className="perm-list">
+          <div><span className="ok">✓</span> Owner 可管理成员与项目</div>
+          <div><span className="ok">✓</span> Owner 可删除任务</div>
+          <div><span className="ok">✓</span> Member 可创建/编辑任务</div>
+          <div><span className="ok">✓</span> Member 可评论与勾选子任务</div>
+          <div><span className="no">✗</span> Member 不可删除任务</div>
+          <div><span className="no">✗</span> Member 不可邀请或移除成员</div>
+        </div>
+        <div className="identity-switch">
+          <span className="tag tag-status">当前身份：{isOwner ? "Owner" : "Member"}</span>
+        </div>
       </div>
 
       {inviteOpen && (
